@@ -5,7 +5,6 @@ import os
 from binance.client import Client
 from datetime import datetime
 import numpy as np
-import time
 import imageio
 from io import BytesIO
 from PIL import Image
