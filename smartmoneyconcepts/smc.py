@@ -104,19 +104,23 @@ class smc:
 
         # if there are multiple consecutive fvg then join them together using the highest top and lowest bottom and the last index
         if join_consecutive:
-            for i in range(len(fvg) - 1):
-                if fvg[i] == fvg[i + 1]:
-                    top[i + 1] = max(top[i], top[i + 1])
-                    bottom[i + 1] = min(bottom[i], bottom[i + 1])
-                    fvg[i] = top[i] = bottom[i] = np.nan
+            # Step i only clears position i and updates i + 1, so the set of
+            # equal neighbour pairs can be computed once up front.
+            for i in np.flatnonzero(fvg[:-1] == fvg[1:]):
+                top[i + 1] = max(top[i], top[i + 1])
+                bottom[i + 1] = min(bottom[i], bottom[i + 1])
+                fvg[i] = top[i] = bottom[i] = np.nan
 
+        _high = ohlc["high"].to_numpy()
+        _low = ohlc["low"].to_numpy()
         mitigated_index = np.zeros(len(ohlc), dtype=np.int32)
-        for i in np.where(~np.isnan(fvg))[0]:
-            mask = np.zeros(len(ohlc), dtype=np.bool_)
+        for i in np.flatnonzero(~np.isnan(fvg)):
             if fvg[i] == 1:
-                mask = ohlc["low"][i + 2 :] <= top[i]
+                mask = _low[i + 2 :] <= top[i]
             elif fvg[i] == -1:
-                mask = ohlc["high"][i + 2 :] >= bottom[i]
+                mask = _high[i + 2 :] >= bottom[i]
+            else:
+                continue
             if np.any(mask):
                 j = np.argmax(mask) + i + 2
                 mitigated_index[i] = j
@@ -249,115 +253,123 @@ class smc:
 
         last_positions = []
 
-        for i in range(len(swing_highs_lows["HighLow"])):
-            if not np.isnan(swing_highs_lows["HighLow"][i]):
-                level_order.append(swing_highs_lows["Level"][i])
-                highs_lows_order.append(swing_highs_lows["HighLow"][i])
-                if len(level_order) >= 4:
-                    # bullish bos
-                    bos[last_positions[-2]] = (
-                        1
-                        if (
-                            np.all(highs_lows_order[-4:] == [-1, 1, -1, 1])
-                            and np.all(
-                                level_order[-4]
-                                < level_order[-2]
-                                < level_order[-3]
-                                < level_order[-1]
-                            )
+        _hl = swing_highs_lows["HighLow"].to_numpy()
+        _lv = swing_highs_lows["Level"].to_numpy()
+        for i in np.flatnonzero(~np.isnan(_hl)):
+            level_order.append(_lv[i])
+            highs_lows_order.append(_hl[i])
+            if len(level_order) >= 4:
+                # bullish bos
+                bos[last_positions[-2]] = (
+                    1
+                    if (
+                        np.all(highs_lows_order[-4:] == [-1, 1, -1, 1])
+                        and np.all(
+                            level_order[-4]
+                            < level_order[-2]
+                            < level_order[-3]
+                            < level_order[-1]
                         )
-                        else 0
                     )
-                    level[last_positions[-2]] = (
-                        level_order[-3] if bos[last_positions[-2]] != 0 else 0
-                    )
+                    else 0
+                )
+                level[last_positions[-2]] = (
+                    level_order[-3] if bos[last_positions[-2]] != 0 else 0
+                )
 
-                    # bearish bos
-                    bos[last_positions[-2]] = (
-                        -1
-                        if (
-                            np.all(highs_lows_order[-4:] == [1, -1, 1, -1])
-                            and np.all(
-                                level_order[-4]
-                                > level_order[-2]
-                                > level_order[-3]
-                                > level_order[-1]
-                            )
+                # bearish bos
+                bos[last_positions[-2]] = (
+                    -1
+                    if (
+                        np.all(highs_lows_order[-4:] == [1, -1, 1, -1])
+                        and np.all(
+                            level_order[-4]
+                            > level_order[-2]
+                            > level_order[-3]
+                            > level_order[-1]
                         )
-                        else bos[last_positions[-2]]
                     )
-                    level[last_positions[-2]] = (
-                        level_order[-3] if bos[last_positions[-2]] != 0 else 0
-                    )
+                    else bos[last_positions[-2]]
+                )
+                level[last_positions[-2]] = (
+                    level_order[-3] if bos[last_positions[-2]] != 0 else 0
+                )
 
-                    # bullish choch
-                    choch[last_positions[-2]] = (
-                        1
-                        if (
-                            np.all(highs_lows_order[-4:] == [-1, 1, -1, 1])
-                            and np.all(
-                                level_order[-1]
-                                > level_order[-3]
-                                > level_order[-4]
-                                > level_order[-2]
-                            )
+                # bullish choch
+                choch[last_positions[-2]] = (
+                    1
+                    if (
+                        np.all(highs_lows_order[-4:] == [-1, 1, -1, 1])
+                        and np.all(
+                            level_order[-1]
+                            > level_order[-3]
+                            > level_order[-4]
+                            > level_order[-2]
                         )
-                        else 0
                     )
-                    level[last_positions[-2]] = (
-                        level_order[-3]
-                        if choch[last_positions[-2]] != 0
-                        else level[last_positions[-2]]
-                    )
+                    else 0
+                )
+                level[last_positions[-2]] = (
+                    level_order[-3]
+                    if choch[last_positions[-2]] != 0
+                    else level[last_positions[-2]]
+                )
 
-                    # bearish choch
-                    choch[last_positions[-2]] = (
-                        -1
-                        if (
-                            np.all(highs_lows_order[-4:] == [1, -1, 1, -1])
-                            and np.all(
-                                level_order[-1]
-                                < level_order[-3]
-                                < level_order[-4]
-                                < level_order[-2]
-                            )
+                # bearish choch
+                choch[last_positions[-2]] = (
+                    -1
+                    if (
+                        np.all(highs_lows_order[-4:] == [1, -1, 1, -1])
+                        and np.all(
+                            level_order[-1]
+                            < level_order[-3]
+                            < level_order[-4]
+                            < level_order[-2]
                         )
-                        else choch[last_positions[-2]]
                     )
-                    level[last_positions[-2]] = (
-                        level_order[-3]
-                        if choch[last_positions[-2]] != 0
-                        else level[last_positions[-2]]
-                    )
+                    else choch[last_positions[-2]]
+                )
+                level[last_positions[-2]] = (
+                    level_order[-3]
+                    if choch[last_positions[-2]] != 0
+                    else level[last_positions[-2]]
+                )
 
-                last_positions.append(i)
+            last_positions.append(i)
 
+        up_src = ohlc["close" if close_break else "high"].to_numpy()
+        down_src = ohlc["close" if close_break else "low"].to_numpy()
         broken = np.zeros(len(ohlc), dtype=np.int32)
-        for i in np.where(np.logical_or(bos != 0, choch != 0))[0]:
-            mask = np.zeros(len(ohlc), dtype=np.bool_)
+        # Signals can only be cleared, never added, below; and only ones before
+        # the current index are cleared, so the candidate list is fixed.
+        candidates = np.flatnonzero(np.logical_or(bos != 0, choch != 0))
+        for p, i in enumerate(candidates):
             # if the bos is 1 then check if the candles high has gone above the level
             if bos[i] == 1 or choch[i] == 1:
-                mask = ohlc["close" if close_break else "high"][i + 2 :] > level[i]
+                mask = up_src[i + 2 :] > level[i]
             # if the bos is -1 then check if the candles low has gone below the level
             elif bos[i] == -1 or choch[i] == -1:
-                mask = ohlc["close" if close_break else "low"][i + 2 :] < level[i]
+                mask = down_src[i + 2 :] < level[i]
+            else:
+                continue
             if np.any(mask):
                 j = np.argmax(mask) + i + 2
                 broken[i] = j
                 # if there are any unbroken bos or choch that started before this one and ended after this one then remove them
-                for k in np.where(np.logical_or(bos != 0, choch != 0))[0]:
-                    if k < i and broken[k] >= j:
-                        bos[k] = 0
-                        choch[k] = 0
-                        level[k] = 0
+                earlier = candidates[:p]
+                remove = earlier[
+                    np.logical_or(bos[earlier] != 0, choch[earlier] != 0)
+                    & (broken[earlier] >= j)
+                ]
+                bos[remove] = 0
+                choch[remove] = 0
+                level[remove] = 0
 
         # remove the ones that aren't broken
-        for i in np.where(
-            np.logical_and(np.logical_or(bos != 0, choch != 0), broken == 0)
-        )[0]:
-            bos[i] = 0
-            choch[i] = 0
-            level[i] = 0
+        unbroken = np.logical_and(np.logical_or(bos != 0, choch != 0), broken == 0)
+        bos[unbroken] = 0
+        choch[unbroken] = 0
+        level[unbroken] = 0
 
         # replace all the 0s with np.nan
         bos = np.where(bos != 0, bos, np.nan)
@@ -404,7 +416,6 @@ class smc:
         swing_hl = swing_highs_lows["HighLow"].values
 
         # Pre-allocate arrays
-        crossed = np.full(ohlc_len, False, dtype=bool)
         ob = np.zeros(ohlc_len, dtype=np.int32)
         top_arr = np.zeros(ohlc_len, dtype=np.float32)
         bottom_arr = np.zeros(ohlc_len, dtype=np.float32)
@@ -413,11 +424,31 @@ class smc:
         highVolume = np.zeros(ohlc_len, dtype=np.float32)
         percentage = np.zeros(ohlc_len, dtype=np.float32)
         mitigated_index = np.zeros(ohlc_len, dtype=np.int32)
-        breaker = np.full(ohlc_len, False, dtype=bool)
 
         # Precompute swing indices (assumed sorted)
         swing_high_indices = np.flatnonzero(swing_hl == 1)
         swing_low_indices = np.flatnonzero(swing_hl == -1)
+
+        # Last swing high/low strictly before each candle (-1 if none)
+        def last_before(indices):
+            padded = np.concatenate(([-1], indices))
+            return padded[np.searchsorted(indices, np.arange(ohlc_len))].tolist()
+
+        last_top_indices = last_before(swing_high_indices)
+        last_btm_indices = last_before(swing_low_indices)
+
+        # The per-candle update loops below run over every active order block,
+        # so they read plain Python values instead of numpy scalars. The prices
+        # are float64 as before; top/bottom mirror the float32 arrays exactly,
+        # so every comparison gives the same result as on the arrays.
+        high_l = _high.tolist()
+        low_l = _low.tolist()
+        open_l = _open.tolist()
+        close_l = _close.tolist()
+        top_l = [0.0] * ohlc_len
+        bottom_l = [0.0] * ohlc_len
+        breaker_l = [False] * ohlc_len
+        crossed_l = [False] * ohlc_len
 
         # List to track active bullish order blocks
         active_bullish = []
@@ -425,12 +456,14 @@ class smc:
             close_index = i
             # Update existing bullish OB
             for idx in active_bullish.copy():
-                if breaker[idx]:
-                    if _high[close_index] > top_arr[idx]:
+                if breaker_l[idx]:
+                    if high_l[close_index] > top_l[idx]:
                         # Reset this OB
                         ob[idx] = 0
                         top_arr[idx] = 0.0
                         bottom_arr[idx] = 0.0
+                        top_l[idx] = 0.0
+                        bottom_l[idx] = 0.0
                         obVolume[idx] = 0.0
                         lowVolume[idx] = 0.0
                         highVolume[idx] = 0.0
@@ -438,18 +471,17 @@ class smc:
                         percentage[idx] = 0.0
                         active_bullish.remove(idx)
                 else:
-                    if ((not close_mitigation and _low[close_index] < bottom_arr[idx])
-                        or (close_mitigation and min(_open[close_index], _close[close_index]) < bottom_arr[idx])):
-                        breaker[idx] = True
+                    if ((not close_mitigation and low_l[close_index] < bottom_l[idx])
+                        or (close_mitigation and min(open_l[close_index], close_l[close_index]) < bottom_l[idx])):
+                        breaker_l[idx] = True
                         mitigated_index[idx] = close_index - 1
 
-            # Find last swing high index less than current candle (using binary search)
-            pos = np.searchsorted(swing_high_indices, close_index)
-            last_top_index = swing_high_indices[pos - 1] if pos > 0 else None
+            # Last swing high index less than current candle
+            last_top_index = last_top_indices[close_index]
 
-            if last_top_index is not None:
-                if _close[close_index] > _high[last_top_index] and not crossed[last_top_index]:
-                    crossed[last_top_index] = True
+            if last_top_index >= 0:
+                if close_l[close_index] > high_l[last_top_index] and not crossed_l[last_top_index]:
+                    crossed_l[last_top_index] = True
                     # Initialise with default values from previous candle
                     default_index = close_index - 1
                     obBtm = _high[default_index]
@@ -473,6 +505,8 @@ class smc:
                     ob[obIndex] = 1
                     top_arr[obIndex] = obTop
                     bottom_arr[obIndex] = obBtm
+                    top_l[obIndex] = float(top_arr[obIndex])
+                    bottom_l[obIndex] = float(bottom_arr[obIndex])
                     vol_cur = _volume[close_index]
                     vol_prev1 = _volume[close_index - 1] if close_index >= 1 else 0.0
                     vol_prev2 = _volume[close_index - 2] if close_index >= 2 else 0.0
@@ -489,11 +523,13 @@ class smc:
             close_index = i
             # Update existing bearish OB
             for idx in active_bearish.copy():
-                if breaker[idx]:
-                    if _low[close_index] < bottom_arr[idx]:
+                if breaker_l[idx]:
+                    if low_l[close_index] < bottom_l[idx]:
                         ob[idx] = 0
                         top_arr[idx] = 0.0
                         bottom_arr[idx] = 0.0
+                        top_l[idx] = 0.0
+                        bottom_l[idx] = 0.0
                         obVolume[idx] = 0.0
                         lowVolume[idx] = 0.0
                         highVolume[idx] = 0.0
@@ -501,18 +537,17 @@ class smc:
                         percentage[idx] = 0.0
                         active_bearish.remove(idx)
                 else:
-                    if ((not close_mitigation and _high[close_index] > top_arr[idx])
-                        or (close_mitigation and max(_open[close_index], _close[close_index]) > top_arr[idx])):
-                        breaker[idx] = True
+                    if ((not close_mitigation and high_l[close_index] > top_l[idx])
+                        or (close_mitigation and max(open_l[close_index], close_l[close_index]) > top_l[idx])):
+                        breaker_l[idx] = True
                         mitigated_index[idx] = close_index
 
-            # Find last swing low index less than current candle
-            pos = np.searchsorted(swing_low_indices, close_index)
-            last_btm_index = swing_low_indices[pos - 1] if pos > 0 else None
+            # Last swing low index less than current candle
+            last_btm_index = last_btm_indices[close_index]
 
-            if last_btm_index is not None:
-                if _close[close_index] < _low[last_btm_index] and not crossed[last_btm_index]:
-                    crossed[last_btm_index] = True
+            if last_btm_index >= 0:
+                if close_l[close_index] < low_l[last_btm_index] and not crossed_l[last_btm_index]:
+                    crossed_l[last_btm_index] = True
                     default_index = close_index - 1
                     obTop = _high[default_index]
                     obBtm = _low[default_index]
@@ -532,6 +567,8 @@ class smc:
                     ob[obIndex] = -1
                     top_arr[obIndex] = obTop
                     bottom_arr[obIndex] = obBtm
+                    top_l[obIndex] = float(top_arr[obIndex])
+                    bottom_l[obIndex] = float(bottom_arr[obIndex])
                     vol_cur = _volume[close_index]
                     vol_prev1 = _volume[close_index - 1] if close_index >= 1 else 0.0
                     vol_prev2 = _volume[close_index - 2] if close_index >= 2 else 0.0
@@ -876,20 +913,24 @@ class smc:
         high = np.zeros(len(ohlc), dtype=np.float32)
         low = np.zeros(len(ohlc), dtype=np.float32)
 
-        for i in range(len(ohlc)):
-            current_time = ohlc.index[i].strftime("%H:%M")
-            # convert current time to the second of the day
-            current_time = datetime.strptime(current_time, "%H:%M")
-            if (start_time < end_time and start_time <= current_time <= end_time) or (
-                start_time >= end_time
-                and (start_time <= current_time or current_time <= end_time)
-            ):
-                active[i] = 1
-                high[i] = max(ohlc["high"].iloc[i], high[i - 1] if i > 0 else 0)
-                low[i] = min(
-                    ohlc["low"].iloc[i],
-                    low[i - 1] if i > 0 and low[i - 1] != 0 else float("inf"),
-                )
+        # compare times of day as minutes since midnight (seconds are ignored)
+        start_minute = start_time.hour * 60 + start_time.minute
+        end_minute = end_time.hour * 60 + end_time.minute
+        current_minute = np.asarray(ohlc.index.hour * 60 + ohlc.index.minute)
+        if start_minute < end_minute:
+            in_session = (start_minute <= current_minute) & (current_minute <= end_minute)
+        else:
+            in_session = (start_minute <= current_minute) | (current_minute <= end_minute)
+
+        _high = ohlc["high"].to_numpy()
+        _low = ohlc["low"].to_numpy()
+        for i in np.flatnonzero(in_session):
+            active[i] = 1
+            high[i] = max(_high[i], high[i - 1] if i > 0 else 0)
+            low[i] = min(
+                _low[i],
+                low[i - 1] if i > 0 and low[i - 1] != 0 else float("inf"),
+            )
 
         active = pd.Series(active, name="Active")
         high = pd.Series(high, name="High")
@@ -914,20 +955,27 @@ class smc:
 
         swing_highs_lows = swing_highs_lows.copy()
 
-        direction = np.zeros(len(ohlc), dtype=np.int32)
-        current_retracement = np.zeros(len(ohlc), dtype=np.float64)
-        deepest_retracement = np.zeros(len(ohlc), dtype=np.float64)
+        # Plain lists in the loop (converted to arrays afterwards). Prices stay
+        # numpy float64 so round() keeps numpy's rounding behaviour.
+        direction = [0] * len(ohlc)
+        current_retracement = [0.0] * len(ohlc)
+        deepest_retracement = [0.0] * len(ohlc)
+
+        _hl = swing_highs_lows["HighLow"].to_numpy().tolist()
+        _lv = swing_highs_lows["Level"].to_numpy()
+        _high = ohlc["high"].to_numpy()
+        _low = ohlc["low"].to_numpy()
 
         top = 0
         bottom = 0
         for i in range(len(ohlc)):
-            if swing_highs_lows["HighLow"][i] == 1:
+            if _hl[i] == 1:
                 direction[i] = 1
-                top = swing_highs_lows["Level"][i]
+                top = _lv[i]
                 # deepest_retracement[i] = 0
-            elif swing_highs_lows["HighLow"][i] == -1:
+            elif _hl[i] == -1:
                 direction[i] = -1
-                bottom = swing_highs_lows["Level"][i]
+                bottom = _lv[i]
                 # deepest_retracement[i] = 0
             else:
                 direction[i] = direction[i - 1] if i > 0 else 0
@@ -935,7 +983,7 @@ class smc:
             if direction[i - 1] == 1:
                 divisor = top - bottom
                 current_retracement[i] = round(
-                    100 - (((ohlc["low"].iloc[i] - bottom) / divisor) * 100) if divisor != 0 else 0, 1
+                    100 - (((_low[i] - bottom) / divisor) * 100) if divisor != 0 else 0, 1
                 )
                 deepest_retracement[i] = max(
                     (
@@ -948,7 +996,7 @@ class smc:
             if direction[i] == -1:
                 divisor = bottom - top
                 current_retracement[i] = round(
-                    100 - ((ohlc["high"].iloc[i] - top) / divisor) * 100 if divisor != 0 else 0, 1
+                    100 - ((_high[i] - top) / divisor) * 100 if divisor != 0 else 0, 1
                 )
                 deepest_retracement[i] = max(
                     (
@@ -960,9 +1008,9 @@ class smc:
                 )
 
         # shift the arrays by 1
-        current_retracement = np.roll(current_retracement, 1)
-        deepest_retracement = np.roll(deepest_retracement, 1)
-        direction = np.roll(direction, 1)
+        current_retracement = np.roll(np.array(current_retracement, dtype=np.float64), 1)
+        deepest_retracement = np.roll(np.array(deepest_retracement, dtype=np.float64), 1)
+        direction = np.roll(np.array(direction, dtype=np.int32), 1)
 
         # remove the first 3 retracements as they get calculated incorrectly due to not enough data
         remove_first_count = 0
